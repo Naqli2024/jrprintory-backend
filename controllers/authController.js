@@ -494,6 +494,43 @@ const getRoles = async (req, res) => {
   }
 };
 
+// GET: Get All Users (Exclude ADMIN)
+const getAllUsers = async (req, res) => {
+  try {
+    // Verify logged-in user is Admin.
+    if (!(await checkAdmin(req, res))) return;
+
+    const users = await User.find({
+      businessId: req.user.businessId,
+      roleId: {
+        $nin: await Role.find({
+          businessId: req.user.businessId,
+          name: "ADMIN",
+        }).distinct("_id"),
+      },
+    })
+      .select("-password")
+      .populate("roleId", "name permissions")
+      .populate("approvedBy", "name userName")
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: users.length,
+      users,
+    });
+
+  } catch (error) {
+    console.error("Get All Users Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch users.",
+      error: error.message,
+    });
+  }
+};
+
 
 module.exports = {
   login,
@@ -503,5 +540,6 @@ module.exports = {
   getPendingUsers,
   approveUser,
   rejectUser,
-  getRoles
+  getRoles,
+  getAllUsers
 };

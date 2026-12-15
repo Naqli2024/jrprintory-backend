@@ -8,7 +8,8 @@ const {
   getPendingUsers,
   approveUser,
   rejectUser,
-  getRoles
+  getRoles,
+  getAllUsers
 } = require("../controllers/authController");
 
 const { protect } = require("../middleware/authMiddleware");
@@ -28,5 +29,8 @@ router.patch("/:id/approve", protect, approveUser);
 router.patch("/:id/reject", protect, rejectUser);
 
 router.get("/roles", protect, getRoles);
+
+// Get all users (excluding ADMIN)
+router.get("/users", protect, getAllUsers);
 
 module.exports = router;
