@@ -310,8 +310,9 @@ const getBusinessDetailsByBusinessId = async (req, res) => {
   }
 };
 
+
 module.exports = {
   createBusiness,
   activateBusiness,
-  getBusinessDetailsByBusinessId
+  getBusinessDetailsByBusinessId,
 };

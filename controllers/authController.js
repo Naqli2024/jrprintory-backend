@@ -3,6 +3,35 @@ const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const User = require("../models/User");
 const Business = require("../models/Business");
+const Role = require("../models/Role");
+
+// Helper: Check whether logged-in user is Admin
+const checkAdmin = async (req, res) => {
+  if (!req.user) {
+    res.status(401).json({
+      success: false,
+      message: "Authentication required.",
+    });
+    return false;
+  }
+
+  const adminRole = await Role.findOne({
+    _id: req.user.roleId,
+    businessId: req.user.businessId,
+    name: "ADMIN",
+    isActive: true,
+  });
+
+  if (!adminRole) {
+    res.status(403).json({
+      success: false,
+      message: "Only Admin can manage user accounts.",
+    });
+    return false;
+  }
+
+  return true;
+};
 
 const login = async (req, res) => {
   try {
@@ -165,8 +194,7 @@ const logout = async (req, res) => {
     res.clearCookie("token", {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      sameSite:
-        process.env.NODE_ENV === "production" ? "none" : "lax",
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
       path: "/",
     });
 
@@ -185,8 +213,295 @@ const logout = async (req, res) => {
   }
 };
 
+// POST: Add User (Pending Admin Approval)
+const addUser = async (req, res) => {
+  try {
+    if (!(await checkAdmin(req, res))) return;
+
+    const { name, userName, password, roleId } = req.body;
+
+    if (!name || !userName || !password || !roleId) {
+      return res.status(400).json({
+        success: false,
+        message: "Name, username, password and role ID are required.",
+      });
+    }
+
+    const normalizedUserName = userName.trim().toLowerCase();
+
+    if (password.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must contain at least 8 characters.",
+      });
+    }
+
+    if (!mongoose.isValidObjectId(roleId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid role ID.",
+      });
+    }
+
+    // Check whether username already exists.
+    const existingUser = await User.findOne({
+      userName: normalizedUserName,
+    });
+
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: "Username already exists.",
+      });
+    }
+
+    // Verify role belongs to the logged-in business.
+    const role = await Role.findOne({
+      _id: roleId,
+      businessId: req.user.businessId,
+      isActive: true,
+    });
+
+    if (!role) {
+      return res.status(404).json({
+        success: false,
+        message: "Role not found or inactive.",
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+
+    const newUser = await User.create({
+      businessId: req.user.businessId,
+      roleId: role._id,
+      name: name.trim(),
+      userName: normalizedUserName,
+      password: hashedPassword,
+
+      isActive: false,
+      approvalStatus: "PENDING",
+      approvedBy: null,
+      approvedAt: null,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "User created successfully. Waiting for Admin approval.",
+      user: {
+        id: newUser._id,
+        name: newUser.name,
+        userName: newUser.userName,
+        roleId: role._id,
+        roleName: role.name,
+        approvalStatus: newUser.approvalStatus,
+        isActive: newUser.isActive,
+      },
+    });
+  } catch (error) {
+    console.error("Add User Error:", error);
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "Username already exists.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to create user.",
+      error: error.message,
+    });
+  }
+};
+
+// GET: Get Pending Users
+const getPendingUsers = async (req, res) => {
+  try {
+    if (!(await checkAdmin(req, res))) return;
+
+    const users = await User.find({
+      businessId: req.user.businessId,
+      approvalStatus: "PENDING",
+    })
+      .select("-password")
+      .populate("roleId", "name")
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: users.length,
+      users,
+    });
+  } catch (error) {
+    console.error("Get Pending Users Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch pending users.",
+      error: error.message,
+    });
+  }
+};
+
+// PATCH: Approve User
+const approveUser = async (req, res) => {
+  try {
+    if (!(await checkAdmin(req, res))) return;
+
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID.",
+      });
+    }
+
+    // Get logged-in Admin ID from authentication middleware.
+    const adminId = req.user?._id || req.user?.userId || req.user?.id;
+
+    if (!adminId || !mongoose.isValidObjectId(adminId)) {
+      return res.status(401).json({
+        success: false,
+        message: "Admin user ID not found in authentication data.",
+      });
+    }
+
+    const user = await User.findOneAndUpdate(
+      {
+        _id: id,
+        businessId: req.user.businessId,
+        approvalStatus: "PENDING",
+        isActive: false,
+      },
+      {
+        $set: {
+          approvalStatus: "APPROVED",
+          isActive: true,
+          approvedBy: adminId,
+          approvedAt: new Date(),
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+      },
+    )
+      .select("-password")
+      .populate("roleId", "name")
+      .populate("approvedBy", "name userName");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "Pending user not found or already processed.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "User approved successfully. Account is now active.",
+      user,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Failed to approve user.",
+      error: error.message,
+    });
+  }
+};
+
+// PATCH: Reject User
+const rejectUser = async (req, res) => {
+  try {
+    if (!(await checkAdmin(req, res))) return;
+
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID.",
+      });
+    }
+
+    const user = await User.findOneAndUpdate(
+      {
+        _id: id,
+        businessId: req.user.businessId,
+        approvalStatus: "PENDING",
+        isActive: false,
+      },
+      {
+        $set: {
+          approvalStatus: "REJECTED",
+          isActive: false,
+        },
+      },
+      { new: true, runValidators: true },
+    ).select("-password");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "Pending user not found or already processed.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "User request rejected successfully.",
+      user,
+    });
+  } catch (error) {
+    console.error("Reject User Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to reject user.",
+      error: error.message,
+    });
+  }
+};
+
+// GET: Get Available Roles (Exclude ADMIN)
+const getRoles = async (req, res) => {
+  try {
+    const roles = await Role.find({
+      businessId: req.user.businessId,
+      name: { $ne: "ADMIN" },
+      isActive: true,
+    })
+      .select("_id name permissions")
+      .sort({ name: 1 });
+
+    return res.status(200).json({
+      success: true,
+      count: roles.length,
+      roles,
+    });
+
+  } catch (error) {
+    console.error("Get Roles Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch roles.",
+      error: error.message,
+    });
+  }
+};
+
+
 module.exports = {
   login,
   getUserDetailsByUserId,
   logout,
+  addUser,
+  getPendingUsers,
+  approveUser,
+  rejectUser,
+  getRoles
 };
