@@ -494,19 +494,24 @@ const getRoles = async (req, res) => {
   }
 };
 
-// GET: Get All Users (Exclude ADMIN)
+// GET: Get All Users (Exclude ADMIN and REJECTED users)
 const getAllUsers = async (req, res) => {
   try {
     // Verify logged-in user is Admin.
     if (!(await checkAdmin(req, res))) return;
 
+    const adminRoleIds = await Role.find({
+      businessId: req.user.businessId,
+      name: "ADMIN",
+    }).distinct("_id");
+
     const users = await User.find({
       businessId: req.user.businessId,
       roleId: {
-        $nin: await Role.find({
-          businessId: req.user.businessId,
-          name: "ADMIN",
-        }).distinct("_id"),
+        $nin: adminRoleIds,
+      },
+      approvalStatus: {
+        $ne: "REJECTED",
       },
     })
       .select("-password")
