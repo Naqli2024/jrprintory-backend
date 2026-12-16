@@ -3,6 +3,7 @@ const express = require("express");
 const {
   login,
   getUserDetailsByUserId,
+  getLoggedInUser,
   logout,
   addUser,
   getPendingUsers,
@@ -21,6 +22,7 @@ router.post("/login", login);
 
 // Protected routes
 router.get("/user/:userId", protect, getUserDetailsByUserId);
+router.get("/me", protect, getLoggedInUser);
 router.post("/logout", protect, logout);
 
 router.post("/add", protect, addUser);

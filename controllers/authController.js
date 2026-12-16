@@ -189,6 +189,79 @@ const getUserDetailsByUserId = async (req, res) => {
   }
 };
 
+// GET: Get Logged-in User Details
+const getLoggedInUser = async (req, res) => {
+  try {
+    const userId = req.user?._id || req.user?.userId || req.user?.id;
+    const businessId = req.user?.businessId;
+
+    if (!userId || !businessId) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid authentication details.",
+      });
+    }
+
+    // Fetch logged-in user
+    const user = await User.findOne({
+      _id: userId,
+      businessId,
+      isActive: true,
+    })
+      .select("-password")
+      .populate("roleId", "name permissions");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found or inactive.",
+      });
+    }
+
+    // Fetch business details
+    const business = await Business.findOne({
+      _id: businessId,
+      isActive: true,
+    }).select("businessName logo address mobileNumber gstNo");
+
+    if (!business) {
+      return res.status(404).json({
+        success: false,
+        message: "Business not found or inactive.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Logged-in user details fetched successfully.",
+      data: {
+        user: {
+          userId: user._id,
+          name: user.name,
+          userName: user.userName,
+          role: user.roleId,
+        },
+        business: {
+          businessId: business._id,
+          businessName: business.businessName,
+          logo: business.logo,
+          address: business.address,
+          mobileNumber: business.mobileNumber,
+          gstNo: business.gstNo,
+        },
+      },
+    });
+
+  } catch (error) {
+    console.error("Get Logged-in User Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch logged-in user details.",
+    });
+  }
+};
+
 const logout = async (req, res) => {
   try {
     res.clearCookie("token", {
@@ -540,6 +613,7 @@ const getAllUsers = async (req, res) => {
 module.exports = {
   login,
   getUserDetailsByUserId,
+  getLoggedInUser,
   logout,
   addUser,
   getPendingUsers,
