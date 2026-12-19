@@ -22,7 +22,7 @@ const adminOnly = (req, res, next) => {
 };
 
 // Create product
-router.post("/", protect, adminOnly, createProduct);
+router.post("/", protect, createProduct);
 
 // Get all products
 router.get("/", protect, getProducts);

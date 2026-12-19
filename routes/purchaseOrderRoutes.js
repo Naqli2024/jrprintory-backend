@@ -24,7 +24,7 @@ const adminOnly = (req, res, next) => {
 };
 
 // Create Purchase Order
-router.post("/", protect, adminOnly, createPurchaseOrder);
+router.post("/", protect, createPurchaseOrder);
 
 // Update Draft Purchase Order
 router.put("/:purchaseOrderId", protect, adminOnly, updatePurchaseOrder);
