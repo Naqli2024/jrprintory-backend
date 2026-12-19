@@ -79,6 +79,20 @@ const createProduct = async (req, res) => {
     // Made-to-order products do not maintain stock
     const initialStock = type === "STOCKED" ? openingStock : 0;
 
+    // Check duplicate product name + category within the same business
+    const existingProduct = await Product.findOne({
+      businessId: req.user.businessId,
+      name: { $regex: `^${name.trim()}$`, $options: "i" },
+      category: { $regex: `^${category.trim()}$`, $options: "i" },
+    });
+
+    if (existingProduct) {
+      return res.status(409).json({
+        success: false,
+        message: "A product with this name and category already exists.",
+      });
+    }
+
     const product = await Product.create({
       businessId: req.user.businessId,
       name,

@@ -96,7 +96,10 @@ const productSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-productSchema.index({ businessId: 1, name: 1 });
+productSchema.index(
+  { businessId: 1, name: 1, category: 1 },
+  { unique: true }
+);
 
 const Product = mongoose.model("Product", productSchema);
 
